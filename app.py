@@ -1,117 +1,119 @@
 import streamlit as st
-import numpy as np
-import matplotlib.pyplot as plt
+import pandas as pd
 import random
 
-st.set_page_config(page_title="Hydround Groundwater Detection Prototype")
+st.set_page_config(page_title="Hydround Prototype", layout="wide")
+st.title("💧 Hydround – Groundwater Safety Prototype")
+st.markdown("### Test Your Well Water")
+st.write("Adjust the sliders to simulate groundwater sensor readings.")
 
-st.title("Hydround Groundwater Detection Prototype")
-st.write(
-    "Select the number of Hydround chips used on your farmland, then click **Submit** to run the scan and check groundwater presence and contamination risk."
-)
+# --- Initialize session state for trends ---
+if 'trend_data' not in st.session_state:
+    st.session_state.trend_data = pd.DataFrame(columns=['Reading','Nitrate','pH','Conductivity','Status'])
 
-# -- Sensor simulation functions --
+# --- Input sliders ---
+nitrate = st.slider("Nitrate (mg/L)", 0.0, 20.0, 5.0)
+ph = st.slider("pH", 4.0, 10.0, 7.0)
+temperature = st.slider("Temperature (°C)", 0.0, 40.0, 20.0)
+conductivity = st.slider("Conductivity (µS/cm)", 100, 2000, 500)
 
-def simulate_sensors():
-    moisture = random.uniform(0, 100)
-    temp = random.uniform(10, 35)
-    vibration = random.uniform(0, 5)
-    sound = random.uniform(20, 100)
-    nitrate = random.uniform(0, 50)
-    return moisture, temp, vibration, sound, nitrate
-
-def analyze_groundwater(moisture, temp, vibration, sound, nitrate):
-    groundwater_present = moisture > 60 and 10 < temp < 30 and vibration < 3 and sound < 80
-    contamination_risk_percent = min(max((nitrate / 50) * 100, 0), 100)
-    if not groundwater_present:
-        contamination_risk_percent = 0
-    return groundwater_present, contamination_risk_percent
-
-# -- Form to select number of Hydround chips --
-
-with st.form(key="chips_form"):
-    num_chips = st.slider("Number of Hydround chips:", min_value=1, max_value=20, value=4)
-    submit_button = st.form_submit_button(label="Submit")
-
-if submit_button:
-    # Simulate and analyze each chip
-    chip_results = []
-    for _ in range(num_chips):
-        sensors = simulate_sensors()
-        groundwater, contamination = analyze_groundwater(*sensors)
-        chip_results.append({
-            "groundwater": groundwater,
-            "contamination": contamination,
-            "sensors": sensors,
-        })
-
-    # Calculate overall results
-    overall_groundwater = any(chip["groundwater"] for chip in chip_results)
-    if overall_groundwater:
-        contamination_values = [
-            chip["contamination"] for chip in chip_results if chip["groundwater"]
-        ]
-        overall_contamination = sum(contamination_values) / len(contamination_values)
+# --- Water safety logic ---
+def water_status(nitrate, ph, temperature, conductivity):
+    if nitrate > 10 or ph < 6.5 or ph > 8.5 or conductivity > 1500 or temperature < 5 or temperature > 35:
+        return "Unsafe"
+    elif nitrate > 5 or (6.5 <= ph <= 7.5 and conductivity > 1000):
+        return "Risky"
     else:
-        overall_contamination = 0.0
+        return "Safe"
 
-    st.markdown(f"### Overall Groundwater Present: {'✅ Yes' if overall_groundwater else '❌ No'}")
-    st.markdown(f"### Overall Contamination Risk: {overall_contamination:.2f}%")
+status = water_status(nitrate, ph, temperature, conductivity)
 
-    # Display individual Hydround chip results
-    st.write("### Individual Hydround Chip Sensor Results:")
-    for idx, chip in enumerate(chip_results, start=1):
-        soil_moisture, temp, vibration, sound, nitrate = chip["sensors"]
-        st.markdown(f"**Hydround Chip #{idx}:**")
-        st.write(
-            f"- Soil Moisture: {soil_moisture:.1f} %\n"
-            f"- Temperature: {temp:.1f} °C\n"
-            f"- Vibration Level: {vibration:.2f}\n"
-            f"- Ambient Sound: {sound:.1f} dB\n"
-            f"- Nitrate Level: {nitrate:.1f} ppm\n"
-            f"- Groundwater Present: {'Yes' if chip['groundwater'] else 'No'}\n"
-            f"- Contamination Risk: {chip['contamination']:.2f}%\n"
-        )
-
-    # Visual groundwater presence map with black grid lines
-    rows = 2
-    cols = (num_chips + 1) // 2
-
-    fig, ax = plt.subplots(figsize=(cols * 1.5, rows))
-    for i, chip in enumerate(chip_results):
-        row = i // cols
-        col = i % cols
-        color = "blue" if chip["groundwater"] else "saddlebrown"
-        rect = plt.Rectangle(
-            (col, rows - row - 1),
-            1,
-            1,
-            facecolor=color,
-            edgecolor="black",  # <-- Add grid line border
-            linewidth=1
-        )
-        ax.add_patch(rect)
-
-        if chip["groundwater"]:
-            contamination_pct = chip["contamination"]
-            ax.text(
-                col + 0.5,
-                rows - row - 0.5,
-                f"{contamination_pct:.1f}%",
-                color="white",
-                ha="center",
-                va="center",
-                fontsize=12,
-                weight='bold',
-            )
-
-    ax.set_xlim(0, cols)
-    ax.set_ylim(0, rows)
-    ax.set_aspect('equal')
-    ax.axis("off")
-    st.pyplot(fig)
-
+# --- Show result ---
+st.subheader("✅ Water Safety Result:")
+if status == "Safe":
+    st.success("🟢 Safe – Water is drinkable and safe for irrigation.")
+elif status == "Risky":
+    st.warning("🟡 Risky – Water is usable but contamination is building up. Monitor closely.")
 else:
-    st.info("Waiting for you to select the number of Hydround chips and submit.")
+    st.error("🔴 Unsafe – Water is contaminated. Do not drink. Test further.")
+
+# --- Health guidance box ---
+st.markdown("### 🩺 Health Guidance")
+st.markdown("""
+- **Safe (🟢)** → Meets WHO standards.  
+- **Risky (🟡)** → May lead to long-term health or crop issues.  
+- **Unsafe (🔴)** → Immediate risk of nitrate poisoning or contamination.  
+""")
+
+# --- Add current reading to trend ---
+if st.button("Run Test / Add Reading"):
+    new_row = pd.DataFrame({
+        'Reading': [len(st.session_state.trend_data)+1],
+        'Nitrate': [nitrate],
+        'pH': [ph],
+        'Conductivity': [conductivity],
+        'Status': [status]
+    })
+    st.session_state.trend_data = pd.concat([st.session_state.trend_data, new_row], ignore_index=True)
+
+# --- Trend Graph ---
+# --- Trend Graphs for Each Parameter ---
+if not st.session_state.trend_data.empty:
+    st.subheader("📈 Trend of Water Quality for This Well")
+    
+    # Nitrate Trend
+    st.markdown("**Nitrate (mg/L)**")
+    st.line_chart(st.session_state.trend_data.set_index('Reading')['Nitrate'])
+    
+    # pH Trend
+    st.markdown("**pH**")
+    st.line_chart(st.session_state.trend_data.set_index('Reading')['pH'])
+    
+    # Conductivity Trend
+    st.markdown("**Conductivity (µS/cm)**")
+    st.line_chart(st.session_state.trend_data.set_index('Reading')['Conductivity'])
+
+
+# --- Global Community Map ---
+st.subheader("🗺️ Global Groundwater Safety Map (Simulated)")
+wells = [
+    (36.7378, -119.7871, "Fresno, USA"),
+    (31.1471, 75.3412, "Punjab, India"),
+    (-1.2921, 36.8219, "Nairobi, Kenya"),
+    (-23.5505, -46.6333, "São Paulo, Brazil"),
+    (30.0444, 31.2357, "Cairo, Egypt"),
+    (23.8103, 90.4125, "Dhaka, Bangladesh"),
+    (-31.9505, 115.8605, "Perth, Australia"),
+    (19.4326, -99.1332, "Mexico City, Mexico"),
+    (-33.9249, 18.4241, "Cape Town, South Africa"),
+    (-6.2088, 106.8456, "Jakarta, Indonesia")
+]
+
+statuses = ["Safe", "Risky", "Unsafe"]
+map_data = pd.DataFrame({
+    "lat": [lat for lat, lon, place in wells],
+    "lon": [lon for lat, lon, place in wells],
+    "place": [place for lat, lon, place in wells],
+    "status": [random.choice(statuses) for _ in wells],
+    "nitrate": [random.randint(2,15) for _ in wells],
+    "pH": [round(random.uniform(6.5,8.5),1) for _ in wells],
+    "conductivity": [random.randint(300,1200) for _ in wells]
+})
+
+# Map
+st.map(map_data[["lat","lon"]])
+
+# Show table
+st.subheader("📋 Well Details")
+st.dataframe(map_data[["place","status","nitrate","pH","conductivity"]])
+
+# --- Sidebar summary ---
+st.sidebar.header("🌐 Global Summary")
+st.sidebar.metric("Safe Wells", len(map_data[map_data['status']=="Safe"]))
+st.sidebar.metric("Risky Wells", len(map_data[map_data['status']=="Risky"]))
+st.sidebar.metric("Unsafe Wells", len(map_data[map_data['status']=="Unsafe"]))
+st.sidebar.metric("Average Nitrate", round(map_data['nitrate'].mean(),1))
+st.sidebar.metric("Average Conductivity", round(map_data['conductivity'].mean(),1))
+st.sidebar.metric("Average pH", round(map_data['pH'].mean(),1))
 
 
